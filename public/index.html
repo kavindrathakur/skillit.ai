@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SkillBlueprint — MVP</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f5f5f5;
+      padding: 40px;
+      max-width: 900px;
+      margin: auto;
+    }
+
+    h1 {
+      text-align: center;
+      color: #333;
+      margin-bottom: 30px;
+    }
+
+    label {
+      display: block;
+      margin-top: 15px;
+      font-weight: bold;
+    }
+
+    input, select, button {
+      width: 100%;
+      padding: 10px;
+      margin-top: 5px;
+      border-radius: 5px;
+      border: 1px solid #ccc;
+      font-size: 16px;
+    }
+
+    button {
+      background: #007bff;
+      color: white;
+      cursor: pointer;
+      margin-top: 20px;
+    }
+
+    button:hover {
+      background: #0056b3;
+    }
+
+    #result {
+      background: white;
+      padding: 20px;
+      margin-top: 30px;
+      border-radius: 10px;
+      border: 1px solid #ddd;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h1>SkillBlueprint — MVP</h1>
+
+<label>Skill you want to learn</label>
+<input id="skillInput" type="text" placeholder="e.g. DSA, Backend Development, React">
+<label>Your goal</label>
+<input id="goalinput" type="text" placeholder="e.g. job-ready, Mastery">
+<label>Hours per day</label>
+<input id="hoursInput" type="number" placeholder="e.g. 2">
+<button onclick="generateBlueprint()">Generate Blueprint</button>
+
+  <div id="controls">
+  <button id="downloadJson" style="display:none">Download JSON</button>
+  <button id="downloadPdf" style="display:none">Download PDF</button>
+</div>
+
+<div id="result">No blueprint yet...</div>
+
+<script>
+// helper to render blueprint nicely
+function renderBlueprint(obj) {
+  const container = document.getElementById('result');
+  container.innerHTML = '';
+
+  // Title + basic info
+  const h = document.createElement('h2');
+  h.textContent = obj.skillName || 'Blueprint';
+  container.appendChild(h);
+
+  const pDesc = document.createElement('p');
+  pDesc.textContent = obj.description || '';
+  container.appendChild(pDesc);
+
+  // meta table
+  const meta = document.createElement('div');
+  meta.innerHTML = `<strong>Difficulty:</strong> ${obj.difficulty || '-'} &nbsp; 
+                    <strong>Estimate:</strong> ${obj.estimatedTime || '-'}`;
+  container.appendChild(meta);
+
+  // prerequisites
+  if (obj.prerequisites && obj.prerequisites.length) {
+    const pre = document.createElement('div');
+    pre.innerHTML = '<h3>Prerequisites</h3>';
+    const ul = document.createElement('ul');
+    obj.prerequisites.forEach(x => { const li = document.createElement('li'); li.textContent = x; ul.appendChild(li); });
+    pre.appendChild(ul);
+    container.appendChild(pre);
+  }
+
+  // learning path
+  if (obj.learningPath && obj.learningPath.length) {
+    const lp = document.createElement('div');
+    lp.innerHTML = '<h3>Learning Path</h3>';
+    obj.learningPath.forEach(phase => {
+      const card = document.createElement('div');
+      card.style.border = '1px solid #ddd';
+      card.style.padding = '10px';
+      card.style.margin = '8px 0';
+      card.innerHTML = `<strong>${phase.phase}</strong> — <em>${phase.duration || ''}</em>`;
+      if (phase.topics && phase.topics.length) {
+        const ul = document.createElement('ul');
+        phase.topics.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+        card.appendChild(ul);
+      }
+      lp.appendChild(card);
+    });
+    container.appendChild(lp);
+  }
+
+  // show download buttons
+  document.getElementById('downloadJson').style.display = 'inline-block';
+  document.getElementById('downloadPdf').style.display = 'inline-block';
+}
+
+// fetch blueprint from backend
+async function generateBlueprint() {
+  const skillName = document.getElementById('skillInput').value.trim();
+  const resultDiv = document.getElementById('result');
+  if (!skillName) { resultDiv.textContent = 'Please enter a skill name.'; return; }
+
+  resultDiv.textContent = 'Generating...';
+
+  try {
+    const res = await fetch('/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        skillName,
+        goal: document.getElementById('goalinput').value.trim(),
+        hours: Number(document.getElementById('hoursInput').value.trim())
+      })
+    });
+
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(text || `Server responded with ${res.status}`);
+    }
+
+    const data = await res.json();
+    // store raw JSON for download
+    window._latestBlueprint = data;
+    renderBlueprint(data);
+  } catch (err) {
+    resultDiv.textContent = 'Network or server error: ' + (err.message || err);
+  }
+}
+
+// Download JSON file
+document.getElementById('downloadJson').addEventListener('click', () => {
+  const data = window._latestBlueprint;
+  if (!data) return alert('No blueprint to download');
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `${data.skillName || 'blueprint'}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+});
+
+// Download PDF using jsPDF (via CDN)
+document.getElementById('downloadPdf').addEventListener('click', async () => {
+  const data = window._latestBlueprint;
+  if (!data) return alert('No blueprint to download as PDF');
+
+  // create simple text PDF using jsPDF
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  let y = 10;
+  const write = (line) => { doc.text(String(line), 10, y); y += 7; if (y > 280) { doc.addPage(); y = 10; } };
+
+  write(`Blueprint - ${data.skillName || ''}`);
+  write('');
+  write(`Description: ${data.description || ''}`);
+  write(`Difficulty: ${data.difficulty || ''}`);
+  write(`Estimated time: ${data.estimatedTime || ''}`);
+  write('');
+  write('Prerequisites:');
+  (data.prerequisites || []).forEach(p => write('- ' + p));
+  write('');
+  write('Learning Path:');
+  (data.learningPath || []).forEach(lp => {
+    write(`${lp.phase} — ${lp.duration || ''}`);
+    (lp.topics || []).forEach(t => write('  • ' + t));
+    write('');
+  });
+
+  doc.save(`${data.skillName || 'blueprint'}.pdf`);
+});
+</script>
+
+<!-- add jsPDF CDN near the end of the file (just before closing </body>) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
